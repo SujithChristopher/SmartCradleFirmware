@@ -10,6 +10,7 @@
 #include <ESP_Video.h>
 #include <SD_MMC.h>
 #include "driver/jpeg_encode.h"
+#include <IMX219_P4.h>  // IMX219 detect + ISP tuning + CSI start fix (libraries/IMX219_P4)
 
 #define CAM_SCCB_I2C_PORT   0
 #define CAM_SCCB_SCL_PIN    8
@@ -77,21 +78,10 @@ static bool initCamera() {
   STEP(video.begin(csi_config), "esp_video init / sensor detect");
   STEP(capture_dev.begin(ESP_VIDEO_MIPI_CSI_DEVICE_NAME, 2), "open /dev/video0");
   STEP(capture_dev.setFormat(ESP_VIDEO_FORMAT_RGB565), "set RGB565");
-  // The MIPI-CSI driver allocates its controller struct with MALLOC_CAP_DEFAULT, which on this
-  // build may land in PSRAM, but the DMA driver requires that struct in internal RAM.
-  // Frame buffers are already allocated, so temporarily reserve all free PSRAM while the
-  // stream starts (forcing the struct into internal RAM), then release it again.
-  static void *reserved[64];
-  int n = 0;
-  while (n < 64) {
-    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-    if (largest < 64) break;
-    reserved[n] = heap_caps_malloc(largest, MALLOC_CAP_SPIRAM);
-    if (!reserved[n]) break;
-    n++;
-  }
+  // Frame buffers are allocated; force the CSI controller struct into internal RAM.
+  imx219p4_reserve_psram();
   bool started = capture_dev.startCapture();
-  while (n > 0) heap_caps_free(reserved[--n]);
+  imx219p4_release_psram();
   Serial.printf("internal RAM free: %u bytes, PSRAM free: %u bytes\n",
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
@@ -115,7 +105,6 @@ void setup() {
   delay(1500);  // give USB CDC time to enumerate so early logs are visible
   pinMode(LED_BUILTIN, OUTPUT);
   Serial.println("\n=== IMX219 -> SD capture ===");
-  esp_log_level_set("*", ESP_LOG_DEBUG);
 
   if (!initCamera()) fail("camera init failed");
   Serial.println("Camera init OK");
@@ -148,6 +137,23 @@ void loop() {
     Serial.println("capture failed");
     delay(500);
     return;
+  }
+
+  // Average R/G/B over a sparse sample grid: a quick colour-balance check over serial.
+  {
+    const uint16_t *px = (const uint16_t *)frame.data();
+    uint32_t w = frame.getWidth(), h = frame.getHeight();
+    uint64_t sr = 0, sg = 0, sb = 0, n = 0;
+    for (uint32_t y = 0; y < h; y += 16) {
+      for (uint32_t x = 0; x < w; x += 16) {
+        uint16_t p = px[y * w + x];
+        sr += ((p >> 11) & 0x1F) * 255 / 31;
+        sg += ((p >> 5) & 0x3F) * 255 / 63;
+        sb += (p & 0x1F) * 255 / 31;
+        n++;
+      }
+    }
+    Serial.printf("avg R=%u G=%u B=%u\n", (unsigned)(sr / n), (unsigned)(sg / n), (unsigned)(sb / n));
   }
 
   jpeg_encode_cfg_t enc_cfg = {};
