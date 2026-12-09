@@ -65,12 +65,15 @@ bool cameraOk();            // initialised and delivered a frame in the last 2 s
 #include "cradle_logic.h"
 
 // Pins. All switches go to GND with the internal pull-up.
-#define PIN_CALL           48   // call button outside ("parent switch"), LOW = pressed
+#define PIN_CALL           49   // call button outside ("parent switch"), LOW = pressed
 #define PIN_FRONT          33   // front ("parent") door limit switch
 #define PIN_BACK           51   // back ("authority") door limit switch
-#define PIN_RESET          49   // reset button inside, LOW = pressed
-#define PIN_LATCH          -1   // latch relay: not wired yet (-1 = don't drive)
+#define PIN_RESET          48   // reset button inside, LOW = pressed
+#define PIN_LATCH          35   // door latch solenoid relay (GPIO35 is the BOOT_MODE strapping pin: the relay
+                                // input must not pull it LOW at power-up, or the board boots to download mode)
 #define LATCH_ACTIVE_LEVEL HIGH
+#define PIN_LED_GREEN      31   // state LED green (two-colour LED, common to GND; yellow = both)
+#define PIN_LED_RED        34   // state LED red
 #define DOOR_CLOSED_LEVEL  LOW  // assumed: switch pressed when the door is closed
 #define HX_DT              50
 #define HX_SCK             52

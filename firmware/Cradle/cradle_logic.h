@@ -15,6 +15,12 @@ enum class AlarmKind : uint8_t { None, Baby, Object, Unverified, Fault };
 // Spoken prompts for the parent (voice_clips.h has the recordings, in this order after None).
 enum class Voice : uint8_t { None, Welcome, BabyDetected };
 
+// Two-colour state LED (green + red, yellow = both). serious_fault: blocking/critical fault
+// active (shown only in IDLE; during a cycle the state is what people need to see).
+enum class LedColor : uint8_t { Off, Green, Red, Yellow };
+struct LedLook { LedColor color; bool blink; };
+LedLook ledLook(State s, bool serious_fault);
+
 // Error codes E01..E15 (see faultName). Active faults are a bit set: bit (1u << code).
 using FaultSet = uint32_t;
 enum class Severity : uint8_t { Warning, Blocking, Critical };
@@ -23,7 +29,7 @@ const char *faultName(uint8_t code);
 
 struct Settings {
   int32_t baby_g = 500, object_g = 100;
-  uint32_t unlock_window_ms = 10000, settle_ms = 2000, hold_open_limit_ms = 120000, weight_persist_ms = 2000;
+  uint32_t unlock_window_ms = 300000, settle_ms = 2000, hold_open_limit_ms = 120000, weight_persist_ms = 2000;
   float over_temp_c = 40.0f;
 };
 

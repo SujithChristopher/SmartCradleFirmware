@@ -42,6 +42,9 @@ bool notifyText(const Event &e, const NotifyInfo &info, char *buf, size_t n) {
         snprintf(buf, n, "\xE2\x9C\x85 Cradle ready again (cycle %lu complete).", c);
       else if (!strcmp(r, "aborted"))
         snprintf(buf, n, "Front door was not opened in time and locked again (cycle %lu).", c);
+      else if (!strcmp(r, "reset"))
+        snprintf(buf, n, "\xE2\x9A\xA0 Reset button pressed: cycle %lu cancelled (was %s). Alarm and lock are off.", c,
+                 stateName(e.from));
       else if (!strcmp(r, "nothing_left"))
         snprintf(buf, n, "Front door closed and nothing was left inside (cycle %lu).", c);
       else

@@ -15,10 +15,11 @@ TEST(full_cycle_with_baby) {
   r.in.front_closed = false;
   r.run(100);
   CHECK_EQ(r.m.state(), State::FrontOpen);
-  CHECK(!r.m.outputs().latch_on);
+  CHECK(r.m.outputs().latch_on);  // stays released while the door is open
   r.in.weight_g = 3200;
   r.in.front_closed = true;
   r.run(1900);
+  CHECK(!r.m.outputs().latch_on);  // relocked once the door closed
   CHECK_EQ(r.m.state(), State::FrontOpen);  // settling: 2000 ms closed not reached yet
   r.run(200);
   CHECK_EQ(r.m.state(), State::BabyInside);

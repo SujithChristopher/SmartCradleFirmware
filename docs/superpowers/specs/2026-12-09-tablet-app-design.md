@@ -52,7 +52,7 @@ is used only to change the router the box is connected to.
 - Build machine has the Android SDK, NDK 29, JDK 21 and the Rust Android targets. The Tauri Android
   project has not been initialised yet (`app/src-tauri/gen/android` does not exist).
 - The firmware has deliberately no HTTP endpoint that unlocks the door or resets a cycle; this work adds none.
-- The reset button (GPIO49) already means "baby retrieved / acknowledge" in the state machine.
+- The reset button (GPIO48) already means "baby retrieved / acknowledge" in the state machine.
 
 ## Approaches considered
 

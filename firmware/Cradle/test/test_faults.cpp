@@ -215,7 +215,7 @@ TEST(retrieval_without_reset_for_15_min_re_alarms) {
   CHECK_EQ(r.m.outputs().alarm, AlarmKind::Fault);
 }
 
-TEST(reset_refused_while_weight_present) {
+TEST(reset_with_weight_present_cancels_without_tare) {
   Rig r;
   r.dropOff(3000);
   r.in.back_closed = false;
@@ -225,16 +225,24 @@ TEST(reset_refused_while_weight_present) {
   r.in.now_ms += 50;
   r.m.step(r.in);
   CHECK(!r.m.outputs().tare_request);  // would zero the baby's weight
-  CHECK_EQ(r.m.state(), State::Retrieval);
-  CHECK_EQ(countEvents(r.events(), EventType::ButtonIgnored), 1);
+  CHECK_EQ(r.m.state(), State::Idle);
+  CHECK_EQ(countEvents(r.events(), EventType::TareRequested), 0);
 }
 
-TEST(reset_allowed_with_broken_scale) {
+// A scale that can't be trusted can't prove the platform is empty: reset still ends the cycle
+// (staff are never locked out) but never sets the zero, or the crate or a weight left on the
+// platform becomes "0 g" (seen on the box 2026-12-09: a 5 kg test weight became the zero).
+TEST(reset_with_untrusted_scale_cancels_without_tare) {
   Rig r;
   r.dropOff(3000);
   r.in.back_closed = false;
   r.run(100);
-  r.in.scale_ok = false;  // can't weigh: don't lock staff out of resetting
-  r.press(&Inputs::reset_pressed);
-  CHECK_EQ(r.m.state(), State::WaitBackClose);
+  r.in.scale_ok = false;
+  r.events();
+  r.in.reset_pressed = true;
+  r.in.now_ms += 50;
+  r.m.step(r.in);
+  CHECK(!r.m.outputs().tare_request);
+  CHECK_EQ(r.m.state(), State::Idle);
+  CHECK_EQ(countEvents(r.events(), EventType::TareRequested), 0);
 }

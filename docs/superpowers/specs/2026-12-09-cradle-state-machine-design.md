@@ -43,11 +43,12 @@ room**. Every design choice below favours a false alarm over silence.
 
 | Function | Pin | Notes |
 |---|---|---|
-| Call button (outside) | GPIO48 | to GND, internal pull-up, LOW = pressed |
+| Call button (outside) | GPIO49 | to GND, internal pull-up, LOW = pressed |
 | Front door limit switch | GPIO33 | to GND, pull-up. Polarity is a constant, assumed LOW = door closed; checked at bring-up by reading the pins while each door is opened and closed |
 | Back door limit switch | GPIO51 | same as front |
-| Reset button (inside) | GPIO49 | to GND, pull-up, LOW = pressed |
-| Latch relay | **not wired yet** | output; pin and active level are constants, the builder uses a placeholder until it's wired |
+| Reset button (inside) | GPIO48 | to GND, pull-up, LOW = pressed |
+| Latch relay (solenoid) | GPIO35 | output, active HIGH. GPIO35 is the BOOT_MODE strapping pin: the relay input must not pull it LOW at power-up |
+| State LED (two-colour, common GND) | green GPIO31, red GPIO34 | yellow = both on; colours per state in the table below |
 | Load cell | HX711 SCK 52 / DT 50 | channel A, gain 128 |
 | Temperature | DS18B20 GPIO5 | existing `temp_probe.cpp` |
 | Alarm radio | HC-12 on `Serial0` (TX 37 / RX 38) | 9600 8N1 |
@@ -102,13 +103,13 @@ IDLE ──call button──► UNLOCKED ──front opens──► FRONT_OPEN �
 
 | State | Latch | Alarm | Recording | LED | Leaves when |
 |---|---|---|---|---|---|
-| IDLE | locked | off | off | slow blink | call button pressed and no blocking fault → UNLOCKED |
-| UNLOCKED | released | off | **starts** (new cycle folder) | fast blink | front door opens → FRONT_OPEN; `UNLOCK_WINDOW` (10 s, the same limit as the latch pulse, since the door relocks when the relay switches off) → cycle ends "aborted", IDLE |
-| FRONT_OPEN | locked | off | on | fast blink | front door closed and weight stable for `SETTLE` (2 s) → classify weight; open longer than `HOLD_OPEN_LIMIT` (120 s) → fault E07 |
-| BABY_INSIDE | locked | **ON (baby)** | on | on | back door opens → RETRIEVAL |
-| OBJECT_INSIDE | locked | **ON (object)** | on | on | back door opens → RETRIEVAL |
-| RETRIEVAL | locked | **off** (stopped on entry) | on | on | reset pressed → tare → WAIT_BACK_CLOSE |
-| WAIT_BACK_CLOSE | locked | off | on | on | back door closed → cycle ends "complete", IDLE |
+| IDLE | locked | off | off | off (red blink: serious fault) | call button pressed and no blocking fault → UNLOCKED |
+| UNLOCKED | released | off | **starts** (new cycle folder) | green blink | front door opens → FRONT_OPEN; `UNLOCK_WINDOW` (5 min) → cycle ends "aborted", IDLE |
+| FRONT_OPEN | released until the door closes | off | on | yellow | front door closed and weight stable for `SETTLE` (2 s) → classify weight; open longer than `HOLD_OPEN_LIMIT` (120 s) → fault E07 |
+| BABY_INSIDE | locked | **ON (baby)** | on | green | back door opens → RETRIEVAL |
+| OBJECT_INSIDE | locked | **ON (object)** | on | yellow blink | back door opens → RETRIEVAL |
+| RETRIEVAL | locked | **off** (stopped on entry) | on | red blink | reset pressed → tare → WAIT_BACK_CLOSE |
+| WAIT_BACK_CLOSE | locked | off | on | red | back door closed → cycle ends "complete", IDLE |
 
 Weight classification when the front door closes (thresholds in grams, configurable). If the
 load cell is faulty (E01/E02), there is nothing to classify: the box goes to BABY_INSIDE and
@@ -119,15 +120,18 @@ sends `ON UNVERIFIED`, so every drop-off raises the alarm (see "Fault policy").
 - Below `OBJECT_G` → nothing was left (the parent changed their mind). The cycle ends and the
   box returns to IDLE.
 
-Latch: the relay is released when UNLOCKED is entered and switched back as soon as the front
-door opens, or after `UNLOCK_WINDOW` (10 s) at most, so the solenoid can't overheat. The door's
-own spring latch holds it shut once closed. *(My call; depends on the solenoid type, see the
-open questions.)*
+Latch (changed 2026-12-09 at the user's request): the relay is released when UNLOCKED is
+entered and stays released while the front door is open, so the parent has both hands for the
+baby. It relocks at the first step with the front door closed again, or after `UNLOCK_WINDOW`
+(5 min) if the door is never opened. Check that the solenoid tolerates being powered that long.
 
-Reset only acts in RETRIEVAL. Pressing it anywhere else is logged and ignored. Tare happens on
-the reset press (empty, clean basket on the platform). If the scale reading isn't stable within
-5 s, fault E02 is raised, the old tare is kept and the cycle still continues to WAIT_BACK_CLOSE
-(a faulty scale doesn't lock the box, see "Fault policy").
+Reset (changed 2026-12-09 at the user's request): in RETRIEVAL with a platform the scale shows
+empty (below `OBJECT_G`), reset tares and goes to WAIT_BACK_CLOSE as before. Anywhere else in a
+cycle, with weight still on the platform, or with a scale that can't be trusted (E01/E02), reset
+cancels the cycle ("reset": IDLE, latch locked, alarm off, no tare) and staff get a Telegram
+message naming the state it cancelled. Reset never tares a platform it can't show to be empty:
+a 5 kg test weight became the zero that way on 2026-12-09. The first zero is set over USB (`tare`).
+In IDLE reset is logged and ignored (the 5 s hold still opens setup mode).
 
 ## Restart and power cuts
 

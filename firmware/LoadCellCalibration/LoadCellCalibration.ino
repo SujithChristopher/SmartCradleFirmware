@@ -38,7 +38,7 @@ void setup() {
   Serial.println();
   Serial.println("Starting...");
 
-  LoadCell.begin(32); // SmartCradle: load cell on channel B (gain 32 is the only gain for B)
+  LoadCell.begin(128); // SmartCradle: load cell on channel A (A+/A-), gain 128 - same as firmware/Cradle
   //LoadCell.setReverseOutput(); //uncomment to turn a negative output value to positive
   unsigned long stabilizingtime = 2000; // preciscion right after power-up can be improved by adding a few seconds of stabilizing time
   boolean _tare = true; //set this to false if you don't want tare to be performed in the next step

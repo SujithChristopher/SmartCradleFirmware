@@ -64,6 +64,15 @@ TEST(notify_cycle_end_reasons) {
   CHECK(has(text(ev(EventType::CycleEnd, State::Idle, 0, nullptr)), "cycle 7 ended"));
 }
 
+TEST(notify_cycle_cancelled_by_reset) {
+  Event e = ev(EventType::CycleEnd, State::Idle, 0, "reset");
+  e.from = State::BabyInside;
+  std::string s = text(e);
+  CHECK(has(s, "Reset button"));
+  CHECK(has(s, "BABY_INSIDE"));
+  CHECK(has(s, "cycle 7"));
+}
+
 TEST(notify_serious_faults_only) {
   std::string s = text(ev(EventType::FaultRaised, State::BabyInside, 6));  // front door forced
   CHECK(has(s, "E06 front door forced"));

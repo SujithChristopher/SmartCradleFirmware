@@ -41,8 +41,10 @@ static cradle::SetupWindow s_setup;  // BLE Wi-Fi setup mode (reset held 5 s in 
 static bool s_setup_was_open = false;
 
 // Opens/closes the BLE service when the setup window changes; beeps on opening.
-static void updateSetup(const cradle::Inputs &in) {
-  s_setup.step(in.reset_pressed, machine.state(), in.now_ms);
+// st = the state before this step: a reset press that just cancelled a cycle (and so left the
+// machine in IDLE) must not count as the start of a setup hold.
+static void updateSetup(const cradle::Inputs &in, State st) {
+  s_setup.step(in.reset_pressed, st, in.now_ms);
   if (netTakeSwitchOk()) s_setup.closeSoon(in.now_ms);
   const bool open = s_setup.isOpen();
   if (open == s_setup_was_open) return;
@@ -217,7 +219,7 @@ static void controllerTask(void *) {
     if (!o.recording && was_recording) recorderStop();
     was_recording = o.recording;
     outputsApply(o, machine.state(), machine.faults(), in.now_ms);
-    updateSetup(in);
+    updateSetup(in, before);
     handleSerial();
 
     s_last_in = in;

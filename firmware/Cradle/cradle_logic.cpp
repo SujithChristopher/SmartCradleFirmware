@@ -15,6 +15,19 @@ const char *stateName(State s) {
   return "?";
 }
 
+LedLook ledLook(State s, bool serious_fault) {
+  switch (s) {
+    case State::Idle: return serious_fault ? LedLook{LedColor::Red, true} : LedLook{LedColor::Off, false};
+    case State::Unlocked: return {LedColor::Green, true};     // door released: open it
+    case State::FrontOpen: return {LedColor::Yellow, false};  // parent placing the baby
+    case State::BabyInside: return {LedColor::Green, false};  // baby placed, staff called
+    case State::ObjectInside: return {LedColor::Yellow, true};
+    case State::Retrieval: return {LedColor::Red, true};      // authority door open
+    case State::WaitBackClose: return {LedColor::Red, false}; // close the authority door
+  }
+  return {LedColor::Off, false};
+}
+
 const char *faultName(uint8_t code) {
   switch (code) {
     case 1: return "E01 load cell no data";
@@ -40,7 +53,7 @@ const char *faultName(uint8_t code) {
 const char *validateSettings(const Settings &s) {
   if (s.object_g < 20 || s.object_g > 300) return "object_g must be 20..300";
   if (s.baby_g <= s.object_g || s.baby_g > 2000) return "baby_g must be > object_g and <= 2000";
-  if (s.unlock_window_ms < 3000 || s.unlock_window_ms > 15000) return "unlock_window_ms must be 3000..15000";
+  if (s.unlock_window_ms < 3000 || s.unlock_window_ms > 600000) return "unlock_window_ms must be 3000..600000";
   if (s.settle_ms < 500 || s.settle_ms > 10000) return "settle_ms must be 500..10000";
   if (s.hold_open_limit_ms < 30000 || s.hold_open_limit_ms > 600000) return "hold_open_limit_ms must be 30000..600000";
   if (s.weight_persist_ms < 500 || s.weight_persist_ms > 10000) return "weight_persist_ms must be 500..10000";
@@ -113,9 +126,11 @@ void Machine::enter(State s, uint32_t now, const char *reason) {
 }
 
 void Machine::endCycle(uint32_t now, const char *reason) {
+  const State from = st_;
   unverified_ = false;
   enter(State::Idle, now);
   push(EventType::CycleEnd, 0, reason);
+  q_[(q_head_ + q_len_ - 1) % kQueue].from = from;  // what ended (e.g. the state a reset cancelled)
 }
 
 void Machine::classify(const Inputs &in) {
@@ -219,11 +234,14 @@ void Machine::step(const Inputs &in) {
   out_.tare_request = false;
   out_.voice = Voice::None;
 
-  // Reset tares the scale: refuse it while something still lies on the platform, or the baby's
-  // weight becomes the new zero and no check can see it again.
-  const bool reset_refused = reset_press && st_ == State::Retrieval && weightUsable(in) &&
-                             in.weight_g >= set_.object_g;
-  if (reset_press && !reset_refused) latched_ &= ~kLatched;  // staff acknowledged
+  // Reset in RETRIEVAL with a platform the scale shows to be empty completes the cycle and tares
+  // the scale. Anywhere else in a cycle, with weight still on the platform, or with a scale that
+  // can't be trusted (so can't show it empty), it cancels the cycle without taring: nothing on
+  // the platform may ever become the new zero (user decision 2026-12-09; first zero = USB "tare").
+  const bool reset_tare = reset_press && st_ == State::Retrieval && weightUsable(in) &&
+                          in.weight_g < set_.object_g;
+  const bool reset_cancel = reset_press && st_ != State::Idle && !reset_tare;
+  if (reset_press) latched_ &= ~kLatched;  // staff acknowledged
   if (front_opened && st_ != State::Unlocked && st_ != State::FrontOpen) latched_ |= 1u << 6;
   faults_ = computeFaults(in);
 
@@ -232,7 +250,8 @@ void Machine::step(const Inputs &in) {
     if (st_ == State::Retrieval || st_ == State::WaitBackClose) push(EventType::FaultRaised, 14);
     push(EventType::ButtonIgnored, 0, "call");
   }
-  if (reset_press && st_ != State::Retrieval) push(EventType::ButtonIgnored, 0, "reset");
+  if (reset_press && st_ == State::Idle) push(EventType::ButtonIgnored, 0, "reset");
+  if (reset_cancel) endCycle(now, "reset");  // the switch below then sees IDLE
 
   const FaultSet before = faults_prev_;
   switch (st_) {
@@ -250,8 +269,7 @@ void Machine::step(const Inputs &in) {
       break;
     case State::Unlocked:
       if (!in.front_closed) {
-        out_.latch_on = false;
-        enter(State::FrontOpen, now);
+        enter(State::FrontOpen, now);  // latch stays released: the parent needs both hands
       } else if (now - entered_ms_ >= set_.unlock_window_ms) {
         out_.latch_on = false;  // the latch relocks; nobody opened the door in time
         push(EventType::FaultRaised, 8);
@@ -259,6 +277,7 @@ void Machine::step(const Inputs &in) {
       }
       break;
     case State::FrontOpen: {
+      if (in.front_closed) out_.latch_on = false;  // door shut again: relock it
       // "Baby detected, please close the door": a baby's weight held for kBabyPromptMs while the
       // door is still open, once per cycle. No prompt when the scale can't weigh.
       const bool baby_on = !in.front_closed && weightUsable(in) && in.weight_g >= set_.baby_g;
@@ -278,9 +297,7 @@ void Machine::step(const Inputs &in) {
       if (!in.back_closed) enter(State::Retrieval, now);
       break;
     case State::Retrieval:
-      if (reset_refused) {
-        push(EventType::ButtonIgnored, 0, "reset (weight still on the platform)");
-      } else if (reset_press) {
+      if (reset_tare) {
         out_.tare_request = true;
         push(EventType::TareRequested);
         enter(State::WaitBackClose, now);
@@ -299,6 +316,8 @@ void Machine::step(const Inputs &in) {
     if (was && !is) push(EventType::FaultCleared, c);
   }
   faults_prev_ = faults_;
+  // Guard: the latch is only ever released while a parent is placing the baby.
+  if (st_ != State::Unlocked && st_ != State::FrontOpen) out_.latch_on = false;
 
   out_.recording = st_ != State::Idle;
   out_.local_buzzer = (faults_ >> 9) & 1u;
