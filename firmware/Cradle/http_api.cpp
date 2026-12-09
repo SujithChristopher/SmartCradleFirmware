@@ -103,13 +103,15 @@ static void handleStatus() {
   j += ",\"scale_ok\":" + String(c.scale_ok ? "true" : "false");
   j += ",\"alarm_link\":" + String(c.alarm_link_ok ? "true" : "false");
   j += ",\"bench_mode\":" + String(settingsHw().alarm_required ? "false" : "true");
+  j += ",\"setup_mode\":" + String(c.setup_mode ? "true" : "false");
   j += ",\"faults\":[";
   bool first = true;
   for (uint8_t code = 1; code < 32; code++) {
     if (!((c.faults >> code) & 1u)) continue;
     if (!first) j += ",";
     first = false;
-    j += "{\"code\":" + String(code) + ",\"name\":\"" + String(cradle::faultName(code)) + "\"}";
+    j += "{\"code\":" + String(code) + ",\"name\":\"" + String(cradle::faultName(code)) + "\",\"critical\":" +
+         (cradle::severity(code, c.state) == cradle::Severity::Critical ? "true" : "false") + "}";
   }
   j += "]}}";
   sendJson(200, j);

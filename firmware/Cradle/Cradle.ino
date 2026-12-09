@@ -311,6 +311,7 @@ void setup() {
   controllerBegin();  // the safety logic runs before (and without) Wi-Fi
 
   netBegin();         // saved network (NVS), else the compiled-in one
+  bleSetupBegin();    // BLE Wi-Fi change; advertises only in setup mode
   configTzTime("IST-5:30", "pool.ntp.org");  // log timestamps and cycle folder names; works once Wi-Fi is up
   if (!initSocket()) Serial.println("ERROR: UDP socket failed, no live view");
   httpBegin();

@@ -34,6 +34,16 @@ size_t netScanJson(char *buf, size_t cap, uint32_t max_age_ms); // BLE "networks
 void netResultListener(void (*fn)());                           // called when the result changes
 const char *netCurrentSsid();
 void netForget();                                               // clears the saved network (USB)
+bool netTakeSwitchOk();                                         // true once after a saved switch
+
+// --- BLE Wi-Fi setup service, advertised only in setup mode (ble_setup.cpp) ---
+void bleSetupBegin();       // after netBegin(); stack up, not advertising
+void bleSetupSetOpen(bool open);  // non-blocking request (closing also disconnects clients)
+bool bleSetupIsOpen();
+bool bleSetupReady();
+uint32_t bleSetupPin();     // 6-digit pairing PIN (NVS)
+const char *bleSetupName(); // "SmartCradle-XXXX"
+void bleSetupNewPin();
 
 // --- HTTP API on port 80 (http_api.cpp) ---
 void httpBegin();
@@ -110,6 +120,7 @@ struct ControllerSnapshot {
   bool scale_ok;
   cradle::FaultSet faults;
   bool alarm_link_ok;
+  bool setup_mode;
   char cycle_dir[48];
 };
 void controllerBegin();

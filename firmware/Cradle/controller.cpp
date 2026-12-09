@@ -15,6 +15,7 @@
 // cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
 #include <WiFi.h>
 #include "cradle.h"
+#include "setup_logic.h"
 #include "esp_task_wdt.h"
 
 using cradle::Event;
@@ -33,6 +34,24 @@ static volatile bool s_settings_dirty;
 static cradle::Settings s_new_settings;
 static cradle::Inputs s_last_in;
 static volatile bool s_ready;  // set once restore() has run
+static cradle::SetupWindow s_setup;  // BLE Wi-Fi setup mode (reset held 5 s in IDLE, or USB "setup")
+static bool s_setup_was_open = false;
+
+// Opens/closes the BLE service when the setup window changes; beeps on opening.
+static void updateSetup(const cradle::Inputs &in) {
+  s_setup.step(in.reset_pressed, machine.state(), in.now_ms);
+  if (netTakeSwitchOk()) s_setup.closeSoon(in.now_ms);
+  const bool open = s_setup.isOpen();
+  if (open == s_setup_was_open) return;
+  s_setup_was_open = open;
+  bleSetupSetOpen(open);
+  if (open) {
+    speakerPlayTone(1000, 150);
+    logf("SETUP open (%s, PIN on the label)", bleSetupName());
+  } else {
+    logf("SETUP closed");
+  }
+}
 
 void controllerSnapshot(ControllerSnapshot *out) {
   portENTER_CRITICAL(&s_mux);
@@ -78,6 +97,8 @@ static void printStatus() {
   for (uint8_t c = 1; c < 32; c++)
     if ((machine.faults() >> c) & 1u) Serial.printf(" E%02u", c);
   Serial.println();
+  Serial.printf("ble %s pin %06lu setup %s\n", bleSetupReady() ? bleSetupName() : "unavailable",
+                (unsigned long)bleSetupPin(), s_setup.isOpen() ? "open" : "closed");
 }
 
 // "net" bench commands: show the network, switch it, or forget the saved one.
@@ -114,6 +135,13 @@ static void handleSerial() {
       alarmLinkOnLine(line, millis());
     } else if (!strncmp(line, "net", 3) && (line[3] == 0 || line[3] == ' ')) {
       handleNetCommand(line);
+    } else if (!strcmp(line, "setup")) {
+      s_setup.open(millis());
+      Serial.println("setup: open for 5 min (bench command)");
+    } else if (!strcmp(line, "pin new")) {
+      bleSetupNewPin();
+      Serial.printf("pin: new PIN %06lu (update the label; paired tablets must pair again)\n",
+                    (unsigned long)bleSetupPin());
     } else if (!strcmp(line, "status")) {
       printStatus();
     } else if (!strncmp(line, "cal ", 4)) {
@@ -172,6 +200,7 @@ static void controllerTask(void *) {
     if (!o.recording && was_recording) recorderStop();
     was_recording = o.recording;
     outputsApply(o, machine.state(), machine.faults(), in.now_ms);
+    updateSetup(in);
     handleSerial();
 
     s_last_in = in;
@@ -182,6 +211,7 @@ static void controllerTask(void *) {
     s_snap.scale_ok = in.scale_ok;
     s_snap.faults = machine.faults();
     s_snap.alarm_link_ok = in.alarm_link_ok;
+    s_snap.setup_mode = s_setup.isOpen();
     memcpy(s_snap.cycle_dir, s_dir, sizeof s_dir);
     portEXIT_CRITICAL(&s_mux);
   }

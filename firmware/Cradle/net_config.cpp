@@ -17,6 +17,7 @@ static SemaphoreHandle_t s_mx;
 static cradle::NetSwitch s_sw;
 static char s_cur_ssid[33], s_cur_pass[65];  // the network in use (revert target)
 static void (*s_listener)() = nullptr;
+static volatile bool s_switch_ok = false;  // set on a saved switch, taken by the controller
 
 static cradle::NetEntry s_scan[24];
 static size_t s_scan_n = 0;
@@ -85,6 +86,7 @@ static void netTask(void *) {
           Lock l;
           setCurrent(ssid, pass);
         }
+        s_switch_ok = true;
         logf("NET connected to '%s' ip %s (saved)", ssid, WiFi.localIP().toString().c_str());
         break;
       }
@@ -197,16 +199,12 @@ size_t netResultJson(char *buf, size_t cap) {
 }
 
 size_t netScanJson(char *buf, size_t cap, uint32_t max_age_ms) {
-  cradle::NetEntry copy[24];
-  size_t n;
-  if (!s_mx) return cradle::formatNetworks(buf, cap, copy, 0);
-  {
-    Lock l;
-    if (!s_scan_have || millis() - s_scan_ms > max_age_ms) s_scan_req = true;
-    n = s_scan_n;
-    memcpy(copy, s_scan, n * sizeof copy[0]);
-  }
-  return cradle::formatNetworks(buf, cap, copy, n);
+  if (!s_mx) return cradle::formatNetworks(buf, cap, nullptr, 0);
+  static cradle::NetEntry copy[24];  // static: callers include the NimBLE host task (small stack)
+  Lock l;
+  if (!s_scan_have || millis() - s_scan_ms > max_age_ms) s_scan_req = true;
+  memcpy(copy, s_scan, s_scan_n * sizeof copy[0]);
+  return cradle::formatNetworks(buf, cap, copy, s_scan_n);
 }
 
 void netResultListener(void (*fn)()) { s_listener = fn; }
@@ -219,4 +217,10 @@ void netForget() {
   p.remove("ssid");
   p.remove("pass");
   p.end();
+}
+
+bool netTakeSwitchOk() {
+  bool v = s_switch_ok;
+  s_switch_ok = false;
+  return v;
 }
