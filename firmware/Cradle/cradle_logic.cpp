@@ -217,6 +217,7 @@ void Machine::step(const Inputs &in) {
   if (in.front_closed && !prev_front_closed_) front_closed_since_ = now;
   if (front_opened) front_opened_since_ = now;
   out_.tare_request = false;
+  out_.voice = Voice::None;
 
   // Reset tares the scale: refuse it while something still lies on the platform, or the baby's
   // weight becomes the new zero and no check can see it again.
@@ -243,6 +244,8 @@ void Machine::step(const Inputs &in) {
         push(EventType::CycleStart);
         enter(State::Unlocked, now);
         out_.latch_on = true;
+        out_.voice = Voice::Welcome;
+        baby_announced_ = false;
       }
       break;
     case State::Unlocked:
@@ -255,9 +258,21 @@ void Machine::step(const Inputs &in) {
         endCycle(now, "aborted");
       }
       break;
-    case State::FrontOpen:
+    case State::FrontOpen: {
+      // "Baby detected, please close the door": a baby's weight held for kBabyPromptMs while the
+      // door is still open, once per cycle. No prompt when the scale can't weigh.
+      const bool baby_on = !in.front_closed && weightUsable(in) && in.weight_g >= set_.baby_g;
+      if (!baby_on) {
+        baby_on_since_ = 0;
+      } else if (!baby_on_since_) {
+        baby_on_since_ = now ? now : 1;
+      } else if (!baby_announced_ && now - baby_on_since_ >= kBabyPromptMs) {
+        out_.voice = Voice::BabyDetected;
+        baby_announced_ = true;
+      }
       if (in.front_closed && now - front_closed_since_ >= set_.settle_ms) classify(in);
       break;
+    }
     case State::BabyInside:
     case State::ObjectInside:
       if (!in.back_closed) enter(State::Retrieval, now);

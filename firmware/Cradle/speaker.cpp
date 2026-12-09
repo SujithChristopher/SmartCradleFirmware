@@ -2,7 +2,11 @@
 // waves. A player task on core 0 plays melodies/tones so HTTP requests return immediately.
 // Volume = PWM duty: the fundamental of a duty-D square wave scales with sin(pi*D), so
 // D = asin(v)/pi gives a roughly linear volume; 50% duty is full volume.
+// Voice prompts (voice_clips.cpp, 16 kHz mu-law) go out on the same pin through I2S in PDM TX
+// *DAC line mode*: the pin is handed from LEDC to I2S for the clip and back afterwards.
 #include "cradle.h"
+#include "voice_clips.h"
+#include <driver/i2s_pdm.h>
 #include <math.h>
 
 static const int SPK_PIN = 4;
@@ -39,7 +43,7 @@ static const Melody MELODIES[] = {
 };
 static const int N_MELODIES = sizeof(MELODIES) / sizeof(MELODIES[0]);
 
-struct Cmd { int melody; uint32_t hz; uint32_t ms; bool repeat; };  // melody -1 = tone
+struct Cmd { int melody; uint32_t hz; uint32_t ms; bool repeat; };  // melody -1 = tone, <= -2 = voice
 
 static QueueHandle_t s_queue;
 static volatile bool s_abort = false;
@@ -66,12 +70,62 @@ static bool wait(uint32_t ms) {
   return !s_abort;
 }
 
+static int16_t ulaw(uint8_t u) {  // G.711 mu-law decode
+  u = ~u;
+  int t = ((u & 0x0F) << 3) + 0x84;
+  t <<= (u & 0x70) >> 4;
+  return (u & 0x80) ? (0x84 - t) : (t - 0x84);
+}
+
+// Plays one clip. Settings found on the bench: the Arduino ESP_I2S library only offers PDM
+// codec line mode (noise on a plain amplifier input), the DAC-mode clock default needs a faster
+// source than XTAL ("sample rate is too large"), and the APLL took the USB port down with it,
+// so: DAC mode, Fpdm = 128 * 16 kHz, bclk_div 8 (MCLK 16.4 MHz) from the default XTAL.
+static void playVoice(const VoiceClip &c) {
+  i2s_chan_config_t cc = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_AUTO, I2S_ROLE_MASTER);
+  cc.auto_clear = true;  // silence, not a buzz, if the buffer runs empty
+  i2s_pdm_tx_config_t pc = {
+    .clk_cfg = I2S_PDM_TX_CLK_DAC_DEFAULT_CONFIG(16000),
+    .slot_cfg = I2S_PDM_TX_SLOT_DAC_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO),
+    .gpio_cfg = { .clk = GPIO_NUM_NC, .dout = (gpio_num_t)SPK_PIN, .invert_flags = { .clk_inv = false } },
+  };
+  pc.clk_cfg.up_sample_fs = 480;
+  pc.clk_cfg.bclk_div = 8;
+  i2s_chan_handle_t tx = nullptr;
+  ledcDetach(SPK_PIN);
+  esp_err_t err = i2s_new_channel(&cc, &tx, nullptr);
+  if (err == ESP_OK) err = i2s_channel_init_pdm_tx_mode(tx, &pc);
+  if (err == ESP_OK) err = i2s_channel_enable(tx);
+  if (err == ESP_OK) {
+    static int16_t buf[512];  // only this task plays
+    for (size_t i = 0; i < c.len && !s_abort;) {
+      size_t n = 0;
+      const int vol = s_volume >= 80 ? 100 : s_volume * 100 / 80;  // voice at full level from the default 80 up
+      for (; n < 512 && i < c.len; n++, i++) buf[n] = (int16_t)((int32_t)ulaw(c.data[i]) * vol / 100);
+      size_t written;
+      i2s_channel_write(tx, buf, n * sizeof(int16_t), &written, pdMS_TO_TICKS(1000));
+    }
+    // Let the DMA buffers drain (auto_clear sends silence afterwards).
+    if (!s_abort) vTaskDelay(pdMS_TO_TICKS(150));
+    i2s_channel_disable(tx);
+  } else {
+    Serial.printf("speaker: voice %s failed: %s\n", c.name, esp_err_to_name(err));
+  }
+  if (tx) i2s_del_channel(tx);
+  ledcAttach(SPK_PIN, 1000, 10);
+  ledcWrite(SPK_PIN, 0);
+}
+
 static void playerTask(void *) {
   Cmd c;
   while (true) {
     if (xQueueReceive(s_queue, &c, portMAX_DELAY) != pdTRUE) continue;
     s_abort = false;
-    if (c.melody < 0) {
+    if (c.melody <= -2) {
+      const VoiceClip &v = kVoiceClips[-2 - c.melody];
+      s_playing = v.name;
+      playVoice(v);
+    } else if (c.melody < 0) {
       s_playing = "tone";
       out(c.hz);
       wait(c.ms);
@@ -124,6 +178,24 @@ bool speakerPlayTone(uint32_t hz, uint32_t ms) {
   submit({-1, hz, ms, false});
   return true;
 }
+
+bool speakerPlayVoice(const char *name) {
+  for (size_t i = 0; i < kVoiceClipCount; i++) {
+    if (strcmp(name, kVoiceClips[i].name) == 0) {
+      submit({-2 - (int)i, 0, 0, false});
+      return true;
+    }
+  }
+  return false;
+}
+
+void speakerSay(cradle::Voice v) {
+  const size_t i = (size_t)v - 1;  // Voice::None = 0, then the clips in voice_clips order
+  if (v != cradle::Voice::None && i < kVoiceClipCount) submit({-2 - (int)i, 0, 0, false});
+}
+
+int speakerVoiceCount() { return (int)kVoiceClipCount; }
+const char *speakerVoiceName(int i) { return (i >= 0 && i < (int)kVoiceClipCount) ? kVoiceClips[i].name : ""; }
 
 void speakerStop() { s_abort = true; }
 void speakerSetVolume(int p) { s_volume = constrain(p, 0, 100); }

@@ -24,6 +24,11 @@ void speakerStop();
 void speakerSetVolume(int percent);   // 0..100 (PWM duty; the module's pot sets the maximum)
 int  speakerVolume();
 const char *speakerNowPlaying();      // "" when silent
+// Built-in voice prompts (voice_clips.cpp): by name ("welcome", "baby_detected") or by Voice.
+bool speakerPlayVoice(const char *name);
+void speakerSay(cradle::Voice v);
+int  speakerVoiceCount();
+const char *speakerVoiceName(int i);
 
 // --- Wi-Fi network, saved in NVS and switched safely (net_config.cpp) ---
 void netBegin();            // blocking at boot: saved network, then the compiled-in one (20 s each)
@@ -55,9 +60,9 @@ bool cameraOk();            // initialised and delivered a frame in the last 2 s
 #include "cradle_logic.h"
 
 // Pins. All switches go to GND with the internal pull-up.
-#define PIN_CALL           48   // call button outside, LOW = pressed
-#define PIN_FRONT          33   // front door limit switch
-#define PIN_BACK           51   // back door limit switch
+#define PIN_CALL           48   // call button outside ("parent switch"), LOW = pressed
+#define PIN_FRONT          33   // front ("parent") door limit switch
+#define PIN_BACK           51   // back ("authority") door limit switch
 #define PIN_RESET          49   // reset button inside, LOW = pressed
 #define PIN_LATCH          -1   // latch relay: not wired yet (-1 = don't drive)
 #define LATCH_ACTIVE_LEVEL HIGH

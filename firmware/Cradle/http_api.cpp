@@ -14,6 +14,7 @@
 //   DELETE /api/file?path=/x.jpg            delete a file
 //   POST   /api/audio/play?melody=twinkle[&repeat=1]
 //   POST   /api/audio/tone?freq=1000&ms=500
+//   POST   /api/audio/voice?name=welcome|baby_detected   (built-in voice prompts)
 //   POST   /api/audio/stop
 //   POST   /api/audio/volume?value=0..100
 #include "cradle.h"
@@ -222,6 +223,11 @@ static void handleTone() {
   sendJson(200, "{\"ok\":true}");
 }
 
+static void handleVoice() {
+  if (!speakerPlayVoice(server.arg("name").c_str())) return sendError(400, "unknown voice");
+  sendJson(200, "{\"ok\":true}");
+}
+
 static void handleStop() {
   speakerStop();
   sendJson(200, "{\"ok\":true}");
@@ -259,6 +265,7 @@ void httpBegin() {
   server.on("/api/audio/play", HTTP_POST, handlePlay);
   server.on("/api/audio/tone", HTTP_POST, handleTone);
   server.on("/api/audio/stop", HTTP_POST, handleStop);
+  server.on("/api/audio/voice", HTTP_POST, handleVoice);
   server.on("/api/audio/volume", HTTP_POST, handleVolume);
   server.onNotFound(handleNotFound);
   server.begin();

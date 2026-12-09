@@ -12,6 +12,8 @@ enum class State : uint8_t { Idle, Unlocked, FrontOpen, BabyInside, ObjectInside
 const char *stateName(State s);
 
 enum class AlarmKind : uint8_t { None, Baby, Object, Unverified, Fault };
+// Spoken prompts for the parent (voice_clips.h has the recordings, in this order after None).
+enum class Voice : uint8_t { None, Welcome, BabyDetected };
 
 // Error codes E01..E15 (see faultName). Active faults are a bit set: bit (1u << code).
 using FaultSet = uint32_t;
@@ -49,6 +51,7 @@ struct Inputs {
 struct Outputs {
   bool latch_on = false, recording = false, local_buzzer = false;
   bool tare_request = false;  // true for exactly one step
+  Voice voice = Voice::None;  // a prompt to start, for exactly one step
   AlarmKind alarm = AlarmKind::None;
   uint8_t alarm_fault = 0;
 };
@@ -98,6 +101,14 @@ class Machine {
   bool unverified_ = false;
   uint32_t front_opened_since_ = 0, idle_weight_since_ = 0, lost_weight_since_ = 0, left_since_ = 0;
   bool idle_weight_ = false, lost_weight_ = false, left_ = false;
+  uint32_t baby_on_since_ = 0;  // FRONT_OPEN: baby's weight on the platform since (0 = not)
+  bool baby_announced_ = false;  // "baby detected" already said in this cycle
+
+ public:
+  // "Baby detected" once a baby's weight has been on the platform this long, door still open.
+  static const uint32_t kBabyPromptMs = 1000;
+
+ private:
 
  public:
   // Re-alarm when the baby was not taken: RETRIEVAL this long without a reset press.

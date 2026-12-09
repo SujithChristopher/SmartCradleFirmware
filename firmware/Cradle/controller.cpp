@@ -10,6 +10,7 @@
 //   status        print state, weight, faults
 //   cal <factor>  set the load-cell calibration factor (counts per gram)
 //   tare          zero the scale with the empty basket (IDLE only, refused while E12 is on)
+//   say <name>    play a voice prompt: welcome, baby_detected
 //   bench on|off  bench mode: no alarm unit, E09 off (alarm_required = 0). Turn it off when the
 //                 staff-room alarm unit is installed. Shown in /api/status as "bench_mode".
 // cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
@@ -156,6 +157,8 @@ static void handleSerial() {
       settingsSaveHw(h);
       alarmLinkSetRequired(h.alarm_required);
       logf("SETTINGS bench mode %s (serial)", h.alarm_required ? "off" : "on");
+    } else if (!strncmp(line, "say ", 4)) {
+      Serial.println(speakerPlayVoice(line + 4) ? "playing" : "unknown voice (welcome, baby_detected)");
     } else if (!strcmp(line, "tare")) {
       if (machine.state() != State::Idle) {
         Serial.println("tare: only in IDLE");
@@ -196,6 +199,10 @@ static void controllerTask(void *) {
     while (machine.popEvent(&e)) handleEvent(e, in);
     if (machine.state() != before) settingsSaveState((uint8_t)machine.state(), machine.cycle(), s_dir);
     if (o.tare_request) logf(inputsTare(5000) ? "TARE ok" : "TARE failed");
+    if (o.voice != cradle::Voice::None) {
+      speakerSay(o.voice);
+      logf("VOICE %s", speakerVoiceName((int)o.voice - 1));
+    }
     if (o.recording && !was_recording) recorderStart(s_dir);
     if (!o.recording && was_recording) recorderStop();
     was_recording = o.recording;
