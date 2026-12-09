@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
   import { api, board, setManualHost, toasts, type Status } from '$lib/board.svelte';
   import LiveVideo from '$lib/LiveVideo.svelte';
   import TempCard from '$lib/TempCard.svelte';
+  import WeightCard from '$lib/WeightCard.svelte';
+  import StateBanner from '$lib/StateBanner.svelte';
   import SpeakerCard from '$lib/SpeakerCard.svelte';
   import FilesView from '$lib/FilesView.svelte';
   import BleProbe from '$lib/BleProbe.svelte';
@@ -33,10 +34,12 @@
     refreshStatus();
   }
 
-  onMount(() => {
-    poll = setInterval(refreshStatus, 2000);
+  // Poll faster while the Live tab is shown (weight and state change by the second there).
+  $effect(() => {
+    const ms = tab === 'live' ? 1000 : 2000;
+    poll = setInterval(refreshStatus, ms);
+    return () => clearInterval(poll);
   });
-  onDestroy(() => clearInterval(poll));
 
   $effect(() => {
     if (board.host) refreshStatus();
@@ -85,6 +88,8 @@
     </div>
   {/if}
 
+  <StateBanner />
+
   <main>
     <div class="live" class:hidden={tab !== 'live'}>
       <div class="videocol">
@@ -92,6 +97,7 @@
       </div>
       <aside>
         <TempCard />
+        <WeightCard />
         <SpeakerCard />
         <BleProbe />
       </aside>

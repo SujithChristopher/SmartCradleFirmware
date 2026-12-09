@@ -10,6 +10,20 @@ export interface Status {
   temp_age_ms?: number;
   sd: { mounted: boolean; total_mb?: number; used_mb?: number };
   audio: { playing: string; volume: number; melodies: string[] };
+  cradle?: CradleStatus;
+}
+
+/** Drop-off state machine, the `cradle` object of /api/status. */
+export interface CradleStatus {
+  state: string;
+  cycle: number;
+  cycle_dir: string;
+  weight_g: number;
+  scale_ok: boolean;
+  alarm_link: boolean;
+  bench_mode: boolean;
+  setup_mode: boolean;
+  faults: { code: number; name: string; critical: boolean }[];
 }
 
 export interface StreamStats {
