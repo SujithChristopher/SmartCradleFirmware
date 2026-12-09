@@ -13,9 +13,23 @@ extern esp_cam_sensor_device_t *__esp_cam_sensor_detect_fn_imx219_detect_ESP_CAM
 
 #define IMX219_SCCB_ADDR 0x10
 
+static esp_cam_sensor_device_t *s_sensor;
+
+// Remember the detected device so sketches can reach it (imx219p4_sensor()).
+static esp_cam_sensor_device_t *detect_and_keep(void *config)
+{
+    s_sensor = __esp_cam_sensor_detect_fn_imx219_detect_ESP_CAM_SENSOR_MIPI_CSI(config);
+    return s_sensor;
+}
+
+void *imx219p4_sensor(void)
+{
+    return s_sensor;
+}
+
 static esp_cam_sensor_detect_fn_t s_detect_fns[] = {
     {
-        .detect = __esp_cam_sensor_detect_fn_imx219_detect_ESP_CAM_SENSOR_MIPI_CSI,
+        .detect = detect_and_keep,
         .port = ESP_CAM_SENSOR_MIPI_CSI,
         .sccb_addr = IMX219_SCCB_ADDR,
     },

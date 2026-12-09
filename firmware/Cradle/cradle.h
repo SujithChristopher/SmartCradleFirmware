@@ -1,0 +1,106 @@
+// Shared declarations between the Cradle sketch's modules.
+#pragma once
+#include <Arduino.h>
+
+// --- SD card (sd_card.cpp) ---
+void sdBegin();
+bool sdMounted();
+bool sdEnsureMounted();     // retries the mount (card inserted after boot)
+
+// --- DS18B20 temperature probe on GPIO5 (temp_probe.cpp) ---
+void tempBegin();
+bool tempValid();           // a reading with good CRC within the last 10 s
+float tempCelsius();
+uint32_t tempAgeMs();
+
+// --- Speaker on GPIO4 (speaker.cpp) ---
+void speakerBegin();
+int  speakerMelodyCount();
+const char *speakerMelodyName(int i);
+bool speakerPlayMelody(const char *name, bool repeat);
+bool speakerPlayTone(uint32_t freq_hz, uint32_t ms);
+void speakerStop();
+void speakerSetVolume(int percent);   // 0..100 (PWM duty; the module's pot sets the maximum)
+int  speakerVolume();
+const char *speakerNowPlaying();      // "" when silent
+
+// --- HTTP API on port 80 (http_api.cpp) ---
+void httpBegin();
+
+// --- Camera health (Cradle.ino) ---
+bool cameraOk();            // initialised and delivered a frame in the last 2 s
+
+// ============ Drop-off state machine (design: docs/superpowers/specs/...-cradle-state-machine-design.md) ============
+#include "cradle_logic.h"
+
+// Pins. All switches go to GND with the internal pull-up.
+#define PIN_CALL           48   // call button outside, LOW = pressed
+#define PIN_FRONT          33   // front door limit switch
+#define PIN_BACK           51   // back door limit switch
+#define PIN_RESET          49   // reset button inside, LOW = pressed
+#define PIN_LATCH          -1   // latch relay: not wired yet (-1 = don't drive)
+#define LATCH_ACTIVE_LEVEL HIGH
+#define DOOR_CLOSED_LEVEL  LOW  // assumed: switch pressed when the door is closed
+#define HX_DT              50
+#define HX_SCK             52
+
+// --- Settings and saved state in NVS (settings.cpp) ---
+struct HwSettings {
+  float cal_factor = 1.0f;    // HX711 counts per gram; 1.0 = not calibrated
+  int32_t tare_offset = 0;
+  bool tare_set = false;      // a tare has been done at least once
+  bool alarm_required = true; // false = bench mode, no alarm unit expected (no E09)
+};
+void settingsBegin();
+cradle::Settings settingsLogic();
+void settingsSaveLogic(const cradle::Settings &s);
+HwSettings settingsHw();
+void settingsSaveHw(const HwSettings &h);
+bool settingsLoadState(uint8_t *state, uint32_t *cycle, char *dir, size_t cap);
+void settingsSaveState(uint8_t state, uint32_t cycle, const char *dir);
+
+// --- Switches, load cell, temperature -> Inputs (inputs.cpp) ---
+void inputsBegin(TaskHandle_t notify);
+void inputsRead(cradle::Inputs *in);   // called by the controller every tick
+bool inputsTare(uint32_t timeout_ms);  // blocks; saves the new offset on success
+void inputsSetCalFactor(float cal);
+float inputsWeightG();
+
+// --- Latch relay, LED, buzzer (outputs.cpp) ---
+void outputsBegin();
+void outputsApply(const cradle::Outputs &o, cradle::State s, cradle::FaultSet f, uint32_t now_ms);
+
+// --- HC-12 alarm link (alarm_link.cpp) ---
+void alarmLinkBegin();
+void alarmLinkUpdate(cradle::AlarmKind kind, uint8_t fault, const char *state_name, uint32_t now_ms);
+void alarmLinkOnLine(const char *line, uint32_t now_ms);  // also used for "$AU..." typed on USB
+bool alarmLinkOk(uint32_t now_ms);                         // always true in bench mode
+void alarmLinkSetRequired(bool required);
+
+// --- Event log and cycle folders on the SD card (cycle_log.cpp) ---
+void logBegin();
+void logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+bool logStartCycle(uint32_t cycle, char *dir_out, size_t cap);  // dir_out e.g. "/cycles/0007_20261209-113005"
+void logResumeCycle(const char *dir);
+void logEndCycle();
+bool logSdOk();
+bool logClockSet();
+
+// --- Recording hooks (recorder.cpp; plan 2 replaces the stub with H.264 recording) ---
+void recorderStart(const char *dir);
+void recorderStop();
+bool recorderOk();
+
+// --- Controller task (controller.cpp) ---
+struct ControllerSnapshot {
+  cradle::State state;
+  uint32_t cycle;
+  float weight_g;
+  bool scale_ok;
+  cradle::FaultSet faults;
+  bool alarm_link_ok;
+  char cycle_dir[48];
+};
+void controllerBegin();
+void controllerSnapshot(ControllerSnapshot *out);
+void controllerSetSettings(const cradle::Settings &s);

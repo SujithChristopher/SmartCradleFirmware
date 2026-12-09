@@ -6,7 +6,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Arduino firmware for a smart-cradle camera: **DFRobot FireBeetle 2 ESP32-P4** + **Waveshare IMX219-120** (Raspberry Pi Camera v2 sensor, 120° lens, has IR-cut filter) on MIPI-CSI, storing photos/video on the onboard microSD slot. Not a git repo.
 
-Sketches (each folder is one Arduino sketch):
+Sketches live in `firmware/` (each folder is one Arduino sketch). **`firmware/Cradle` is the main firmware**. Besides the camera/HTTP it runs the safe-haven drop-off state machine (call button 48, front door 33, back door 51, reset 49, latch relay not wired yet, HX711 DT50/SCK52, HC-12 alarm radio on Serial0 38/37). Current status, decisions and the checks still to run on the box: `docs/cradle-status.md`. Layout:
+- `cradle_logic.*` (state machine, faults E01–E15, settings validation) and `alarm_proto.*` (HC-12 frames, CRC-8, resend/PING) have no hardware access and are unit-tested on the PC: run `sh firmware/Cradle/test/run_tests.sh` from Git Bash (g++ on PATH). Change the logic test-first.
+- Board adapters: `controller.cpp` (task on core 0, 50 ms tick, task watchdog 10 s, state saved to NVS on change, USB commands `status`, `cal <f>`, `tare`, `bench on|off`), `inputs.cpp`, `outputs.cpp`, `settings.cpp` (Preferences namespace "cradle"), `alarm_link.cpp`, `cycle_log.cpp` (`/sdcard/cycles/system.log`, per-cycle `/cycles/NNNN_YYYYMMDD-HHMMSS/events.log`), `recorder.cpp` (stub until plan 2).
+- HTTP adds `GET/POST /api/settings` (bounded; cal_factor and alarm_required are USB-only) and a `cradle` object in `/api/status`. There is deliberately no endpoint that unlocks the door or resets a cycle.
+
+Cradle firmware: UDP preview stream (udp/5000) + HTTP API on port 80 (`/api/status` incl. DS18B20 temperature, `/api/files`, `/api/file` GET/DELETE, `/api/audio/*` speaker melodies/tones/volume); HTTP, temperature and speaker run as tasks on core 0, camera loop on core 1. It needs `:PartitionScheme=huge_app` on the FQBN (app ~1.26 MB). The app (`app/`, `npm run tauri dev`) talks to it; the vite dev port is 5420 because Windows reserves 1396-1495. `firmware/StreamUDP` streams 640x480 MJPEG over Wi-Fi/UDP (IMX219 x4-binned 820x616 mode, ~20 fps); `scripts/` is a uv env with `stream_rx.py` test receiver; `app/` is the Tauri + Svelte viewer (WIP). Wi-Fi credentials: `firmware/libraries/WifiSecrets/src/wifi_secrets.h` (git-ignored).
+
+Sketches:
 - `Blink/`, `I2CScan/` — bring-up tests (LED on GPIO3; IMX219 answers at I2C 0x10 on SDA=7/SCL=8).
 - `CameraToSD/` — JPEG stills every 5 s via the `ESP_Video` Arduino library + P4 hardware JPEG encoder.
 - `VideoToSD/` — 10 s H.264 clips written as `.mp4` (raw V4L2 ioctls on `/dev/video0` + `esp_h264` hardware encoder + own muxer in `mp4_writer.cpp`).
@@ -23,7 +30,7 @@ Toolchain is a project-local `arduino-cli` (v1.6.0) with Espressif core **esp32:
 - `--libraries .\libraries` is required for any sketch that includes `<IMX219_P4.h>`.
 - Add `:DebugLevel=debug` to the FQBN to see ESP-IDF `E (...)`/`D (...)` logs from esp_video/esp_ipa (info level hides them). `esp_log_level_set("*", ESP_LOG_DEBUG)` is very noisy (IPA logs every frame).
 - Serial monitor: USB CDC at 115200; the board resets on open. From PowerShell a quick read is `New-Object System.IO.Ports.SerialPort COM3,115200` with `DtrEnable=$true`, open, sleep, `ReadExisting()`.
-- No tests. Verification = serial output, plus inspecting files on the SD card (it mounts on the PC as `D:`); `ffprobe`/`ffmpeg` are installed for checking MP4s and extracting frames.
+- Only `firmware/Cradle` has unit tests (host-side, see above). Otherwise verification = serial output, plus inspecting files on the SD card (it mounts on the PC as `D:`); `ffprobe`/`ffmpeg` are installed for checking MP4s and extracting frames.
 
 ## Why `libraries/IMX219_P4` exists (core 4.0.0 bugs)
 

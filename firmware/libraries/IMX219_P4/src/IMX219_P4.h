@@ -20,6 +20,10 @@ extern "C" {
 void imx219p4_reserve_psram(void);
 void imx219p4_release_psram(void);
 
+// The detected sensor (esp_cam_sensor_device_t *), or NULL before esp_video init. Use with
+// esp_cam_sensor_ioctl(), e.g. ESP_CAM_SENSOR_IOC_G_REG to read registers.
+void *imx219p4_sensor(void);
+
 #ifdef __cplusplus
 }
 #endif

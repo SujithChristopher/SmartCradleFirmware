@@ -6,3 +6,15 @@ build/
 *.bin
 *.elf
 *.map
+
+# Wi-Fi credentials
+firmware/libraries/WifiSecrets/src/wifi_secrets.h
+
+# App
+node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/
+app/build/
+app/.svelte-kit/
+.venv/
+.superpowers/

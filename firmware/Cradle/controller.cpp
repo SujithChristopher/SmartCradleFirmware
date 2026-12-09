@@ -1,0 +1,202 @@
+// Controller task: runs the drop-off state machine (cradle_logic) every 50 ms on core 0.
+//
+//   wake on a switch interrupt or every 50 ms -> inputsRead -> Machine::step -> outputs, events
+//
+// The state is saved to NVS on every change, so after a restart the machine resumes where it
+// was (e.g. BABY_INSIDE keeps the alarm on). The task is watched by the task watchdog: if it
+// stalls for 10 s the board restarts and resumes from the saved state.
+//
+// USB serial commands (commissioning, needs physical access):
+//   status        print state, weight, faults
+//   cal <factor>  set the load-cell calibration factor (counts per gram)
+//   tare          zero the scale with the empty basket (IDLE only, refused while E12 is on)
+//   bench on|off  bench mode: no alarm unit, E09 off (alarm_required = 0). Turn it off when the
+//                 staff-room alarm unit is installed. Shown in /api/status as "bench_mode".
+// cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
+#include "cradle.h"
+#include "esp_task_wdt.h"
+
+using cradle::Event;
+using cradle::EventType;
+using cradle::State;
+
+static const uint32_t TICK_MS = 50;
+static const uint32_t WDT_TIMEOUT_MS = 10000;
+
+static cradle::Machine machine;
+static TaskHandle_t s_task;
+static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+static ControllerSnapshot s_snap;
+static char s_dir[48];
+static volatile bool s_settings_dirty;
+static cradle::Settings s_new_settings;
+static cradle::Inputs s_last_in;
+static volatile bool s_ready;  // set once restore() has run
+
+void controllerSnapshot(ControllerSnapshot *out) {
+  portENTER_CRITICAL(&s_mux);
+  *out = s_snap;
+  portEXIT_CRITICAL(&s_mux);
+}
+
+void controllerSetSettings(const cradle::Settings &s) {
+  portENTER_CRITICAL(&s_mux);
+  s_new_settings = s;
+  s_settings_dirty = true;
+  portEXIT_CRITICAL(&s_mux);
+}
+
+static void logEvent(const Event &e, const cradle::Inputs &in) {
+  switch (e.type) {
+    case EventType::StateChange:
+      logf("STATE %s -> %s%s%s w=%.0fg t=%.1fC", cradle::stateName(e.from), cradle::stateName(e.to),
+           e.reason ? " " : "", e.reason ? e.reason : "", in.weight_g, in.temp_c);
+      break;
+    case EventType::FaultRaised: logf("FAULT+ %s", cradle::faultName(e.fault)); break;
+    case EventType::FaultCleared: logf("FAULT- E%02u", e.fault); break;
+    case EventType::CycleStart: logf("CYCLE START %lu", (unsigned long)machine.cycle()); break;
+    case EventType::CycleEnd: logf("CYCLE END %lu %s", (unsigned long)machine.cycle(), e.reason ? e.reason : ""); break;
+    case EventType::ButtonIgnored: logf("IGNORED %s", e.reason ? e.reason : ""); break;
+    case EventType::TareRequested: logf("TARE requested"); break;
+  }
+}
+
+// Logs one event; switches the log file at cycle start and end.
+static void handleEvent(const Event &e, const cradle::Inputs &in) {
+  if (e.type == EventType::CycleStart) logStartCycle(machine.cycle(), s_dir, sizeof s_dir);
+  logEvent(e, in);
+  if (e.type == EventType::CycleEnd) {
+    logEndCycle();
+    s_dir[0] = 0;
+  }
+}
+
+static void printStatus() {
+  Serial.printf("state %s cycle %lu weight %.1fg scale_ok %d temp %.1fC faults:", cradle::stateName(machine.state()),
+                (unsigned long)machine.cycle(), s_last_in.weight_g, s_last_in.scale_ok, s_last_in.temp_c);
+  for (uint8_t c = 1; c < 32; c++)
+    if ((machine.faults() >> c) & 1u) Serial.printf(" E%02u", c);
+  Serial.println();
+}
+
+static void handleSerial() {
+  static char line[64];
+  static size_t n = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (n < sizeof(line) - 1) line[n++] = c;
+      continue;
+    }
+    line[n] = 0;
+    n = 0;
+    if (line[0] == '$') {
+      alarmLinkOnLine(line, millis());
+    } else if (!strcmp(line, "status")) {
+      printStatus();
+    } else if (!strncmp(line, "cal ", 4)) {
+      float f = atof(line + 4);
+      if (f != 0) {
+        inputsSetCalFactor(f);
+        logf("SETTINGS cal factor %.4f (serial)", f);
+      }
+    } else if (!strcmp(line, "bench on") || !strcmp(line, "bench off")) {
+      HwSettings h = settingsHw();
+      h.alarm_required = !strcmp(line, "bench off");
+      settingsSaveHw(h);
+      alarmLinkSetRequired(h.alarm_required);
+      logf("SETTINGS bench mode %s (serial)", h.alarm_required ? "off" : "on");
+    } else if (!strcmp(line, "tare")) {
+      if (machine.state() != State::Idle) {
+        Serial.println("tare: only in IDLE");
+      } else if ((machine.faults() >> 12) & 1u) {
+        Serial.println("tare: refused, E12 (something is on the platform)");
+      } else {
+        logf(inputsTare(5000) ? "TARE ok (serial)" : "TARE failed (serial, scale not steady)");
+      }
+    }
+  }
+}
+
+static void controllerTask(void *) {
+  while (!s_ready) vTaskDelay(pdMS_TO_TICKS(10));
+  esp_task_wdt_add(nullptr);
+  cradle::Inputs in;
+  bool was_recording = machine.outputs().recording;
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(TICK_MS));
+    esp_task_wdt_reset();
+
+    if (s_settings_dirty) {
+      portENTER_CRITICAL(&s_mux);
+      cradle::Settings s = s_new_settings;
+      s_settings_dirty = false;
+      portEXIT_CRITICAL(&s_mux);
+      machine.setSettings(s);
+    }
+
+    inputsRead(&in);
+    in.alarm_link_ok = alarmLinkOk(in.now_ms);
+    const State before = machine.state();
+    machine.step(in);
+    const cradle::Outputs &o = machine.outputs();
+    alarmLinkUpdate(o.alarm, o.alarm_fault, cradle::stateName(machine.state()), in.now_ms);
+
+    Event e;
+    while (machine.popEvent(&e)) handleEvent(e, in);
+    if (machine.state() != before) settingsSaveState((uint8_t)machine.state(), machine.cycle(), s_dir);
+    if (o.tare_request) logf(inputsTare(5000) ? "TARE ok" : "TARE failed");
+    if (o.recording && !was_recording) recorderStart(s_dir);
+    if (!o.recording && was_recording) recorderStop();
+    was_recording = o.recording;
+    outputsApply(o, machine.state(), machine.faults(), in.now_ms);
+    handleSerial();
+
+    s_last_in = in;
+    portENTER_CRITICAL(&s_mux);
+    s_snap.state = machine.state();
+    s_snap.cycle = machine.cycle();
+    s_snap.weight_g = in.weight_g;
+    s_snap.scale_ok = in.scale_ok;
+    s_snap.faults = machine.faults();
+    s_snap.alarm_link_ok = in.alarm_link_ok;
+    memcpy(s_snap.cycle_dir, s_dir, sizeof s_dir);
+    portEXIT_CRITICAL(&s_mux);
+  }
+}
+
+void controllerBegin() {
+  esp_task_wdt_config_t wdt = {};
+  wdt.timeout_ms = WDT_TIMEOUT_MS;
+  wdt.idle_core_mask = 0;
+  wdt.trigger_panic = true;  // restart; the saved state brings the cycle back
+  if (esp_task_wdt_reconfigure(&wdt) != ESP_OK) esp_task_wdt_init(&wdt);
+
+  machine.setSettings(settingsLogic());
+  alarmLinkBegin();
+  xTaskCreatePinnedToCore(controllerTask, "ctrl", 6144, nullptr, 4, &s_task, 0);
+  // The task waits for s_ready, so it never steps before restore() below.
+  inputsBegin(s_task);
+
+  cradle::Inputs in;
+  inputsRead(&in);
+  Serial.printf("switches: call=%d front=%s back=%s reset=%d scale=%s weight=%.0fg\n", in.call_pressed,
+                in.front_closed ? "closed" : "open", in.back_closed ? "closed" : "open", in.reset_pressed,
+                in.scale_ok ? "ok" : "no data", in.weight_g);
+
+  uint8_t st = 0;
+  uint32_t cycle = 0;
+  if (settingsLoadState(&st, &cycle, s_dir, sizeof s_dir) && st <= (uint8_t)State::WaitBackClose) {
+    if ((State)st != State::Idle) logResumeCycle(s_dir);  // this boot's events go to the cycle's log
+    else s_dir[0] = 0;
+    machine.restore((State)st, cycle, in);
+  }
+  logf("BOOT state %s cycle %lu", cradle::stateName(machine.state()), (unsigned long)machine.cycle());
+  machine.step(in);
+  Event e;
+  while (machine.popEvent(&e)) handleEvent(e, in);
+  settingsSaveState((uint8_t)machine.state(), machine.cycle(), s_dir);
+  if (machine.outputs().recording) recorderStart(s_dir);
+  s_last_in = in;
+  s_ready = true;
+}
