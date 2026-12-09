@@ -50,6 +50,11 @@ uint32_t bleSetupPin();     // 6-digit pairing PIN (NVS)
 const char *bleSetupName(); // "SmartCradle-XXXX"
 void bleSetupNewPin();
 
+// --- Staff phone messages via a Telegram bot (telegram.cpp; texts in notify_logic.cpp) ---
+void telegramBegin();                   // before controllerBegin(): events at boot are queued
+void telegramNotify(const char *text);  // never blocks; sent when the network is up
+void telegramCommand(const char *line); // USB "tg ..." commands
+
 // --- HTTP API on port 80 (http_api.cpp) ---
 void httpBegin();
 

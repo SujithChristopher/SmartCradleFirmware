@@ -308,6 +308,7 @@ void setup() {
   settingsBegin();
   logBegin();
   outputsBegin();
+  telegramBegin();    // staff messages (queued until Wi-Fi is up)
   controllerBegin();  // the safety logic runs before (and without) Wi-Fi
 
   netBegin();         // saved network (NVS), else the compiled-in one

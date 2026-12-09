@@ -11,11 +11,13 @@
 //   cal <factor>  set the load-cell calibration factor (counts per gram)
 //   tare          zero the scale with the empty basket (IDLE only, refused while E12 is on)
 //   say <name>    play a voice prompt: welcome, baby_detected
+//   tg ...        Telegram staff messages (see telegram.cpp)
 //   bench on|off  bench mode: no alarm unit, E09 off (alarm_required = 0). Turn it off when the
 //                 staff-room alarm unit is installed. Shown in /api/status as "bench_mode".
 // cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
 #include <WiFi.h>
 #include "cradle.h"
+#include "notify_logic.h"
 #include "setup_logic.h"
 #include "esp_task_wdt.h"
 
@@ -86,6 +88,12 @@ static void logEvent(const Event &e, const cradle::Inputs &in) {
 static void handleEvent(const Event &e, const cradle::Inputs &in) {
   if (e.type == EventType::CycleStart) logStartCycle(machine.cycle(), s_dir, sizeof s_dir);
   logEvent(e, in);
+  cradle::NotifyInfo ni;
+  ni.cycle = machine.cycle();
+  ni.weight_g = in.weight_g;
+  ni.unverified = machine.unverified();
+  char msg[300];
+  if (cradle::notifyText(e, ni, msg, sizeof msg)) telegramNotify(msg);
   if (e.type == EventType::CycleEnd) {
     logEndCycle();
     s_dir[0] = 0;
@@ -136,6 +144,8 @@ static void handleSerial() {
       alarmLinkOnLine(line, millis());
     } else if (!strncmp(line, "net", 3) && (line[3] == 0 || line[3] == ' ')) {
       handleNetCommand(line);
+    } else if (!strncmp(line, "tg", 2) && (line[2] == 0 || line[2] == ' ')) {
+      telegramCommand(line);
     } else if (!strcmp(line, "setup")) {
       s_setup.open(millis());
       Serial.println("setup: open for 5 min (bench command)");
@@ -250,7 +260,13 @@ void controllerBegin() {
     else s_dir[0] = 0;
     machine.restore((State)st, cycle, in);
   }
-  logf("BOOT state %s cycle %lu", cradle::stateName(machine.state()), (unsigned long)machine.cycle());
+  static const char *const kReset[] = {"unknown", "power-on", "external pin", "software", "panic",
+                                       "interrupt watchdog", "task watchdog", "other watchdog",
+                                       "deep sleep", "brownout", "SDIO", "USB", "JTAG", "eFuse",
+                                       "power glitch", "CPU lockup"};
+  const unsigned rr = (unsigned)esp_reset_reason();
+  logf("BOOT state %s cycle %lu (reset: %s)", cradle::stateName(machine.state()), (unsigned long)machine.cycle(),
+       rr < sizeof kReset / sizeof kReset[0] ? kReset[rr] : "?");
   machine.step(in);
   Event e;
   while (machine.popEvent(&e)) handleEvent(e, in);

@@ -4,5 +4,5 @@ set -e
 cd "$(dirname "$0")"
 mkdir -p build
 g++ -std=c++17 -Wall -Wextra -Werror -I.. -o build/tests.exe \
-  ../cradle_logic.cpp ../alarm_proto.cpp ../setup_logic.cpp test_*.cpp
+  ../cradle_logic.cpp ../alarm_proto.cpp ../setup_logic.cpp ../notify_logic.cpp test_*.cpp
 ./build/tests.exe
