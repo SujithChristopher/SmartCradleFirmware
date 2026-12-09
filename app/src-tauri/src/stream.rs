@@ -134,6 +134,8 @@ fn run(
     let (mut shown, mut dropped) = (0u32, 0u32);
     let mut win_start = Instant::now();
     let mut buf = [0u8; 2048];
+    // HELLO send failures, each target reported once (a silent failure looks like "no board").
+    let mut reported: Vec<Ipv4Addr> = Vec::new();
 
     while !stop.load(Ordering::Relaxed) {
         if board.is_some() && last_rx.elapsed() > BOARD_LOST_AFTER {
@@ -154,7 +156,12 @@ fn run(
                 _ => broadcast_targets(),
             };
             for d in dests {
-                let _ = sock.send_to(&hello, SocketAddrV4::new(d, BOARD_PORT));
+                if let Err(e) = sock.send_to(&hello, SocketAddrV4::new(d, BOARD_PORT)) {
+                    if !reported.contains(&d) {
+                        reported.push(d);
+                        let _ = events.send(StreamEvent::Error { message: format!("HELLO to {d}: {e}") });
+                    }
+                }
             }
         }
 

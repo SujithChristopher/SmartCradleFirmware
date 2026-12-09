@@ -5,6 +5,7 @@
   import TempCard from '$lib/TempCard.svelte';
   import SpeakerCard from '$lib/SpeakerCard.svelte';
   import FilesView from '$lib/FilesView.svelte';
+  import BleProbe from '$lib/BleProbe.svelte';
 
   let tab = $state<'live' | 'files'>('live');
   let video: LiveVideo;
@@ -92,6 +93,7 @@
       <aside>
         <TempCard />
         <SpeakerCard />
+        <BleProbe />
       </aside>
     </div>
     {#if tab === 'files'}

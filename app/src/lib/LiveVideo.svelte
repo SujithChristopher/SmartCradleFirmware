@@ -2,7 +2,7 @@
   // Live camera preview: JPEG frames arrive from Rust (stream.rs) as raw bytes over a Channel.
   import { onDestroy, onMount } from 'svelte';
   import { Channel, invoke } from '@tauri-apps/api/core';
-  import { board } from './board.svelte';
+  import { board, toast } from './board.svelte';
 
   type StreamEvent =
     | { kind: 'board'; addr: string | null }
@@ -63,6 +63,8 @@
         board.stats = e.board;
         board.rxFps = e.rxFps;
         board.rxDropped = e.rxDropped;
+      } else if (e.kind === 'error') {
+        toast(e.message, true);
       }
     };
     if (board.manualHost) board.host = board.manualHost;
