@@ -13,6 +13,7 @@
 //   bench on|off  bench mode: no alarm unit, E09 off (alarm_required = 0). Turn it off when the
 //                 staff-room alarm unit is installed. Shown in /api/status as "bench_mode".
 // cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
+#include <WiFi.h>
 #include "cradle.h"
 #include "esp_task_wdt.h"
 
@@ -79,8 +80,27 @@ static void printStatus() {
   Serial.println();
 }
 
+// "net" bench commands: show the network, switch it, or forget the saved one.
+static void handleNetCommand(const char *line) {
+  if (!strcmp(line, "net")) {
+    char j[200];
+    netResultJson(j, sizeof j);
+    Serial.printf("net: in use '%s' ip %s, last switch %s\n", netCurrentSsid(),
+                  WiFi.localIP().toString().c_str(), j);
+  } else if (!strcmp(line, "net forget")) {
+    netForget();
+    Serial.println("net: saved network cleared (compiled-in one is used from the next boot)");
+  } else if (!strncmp(line, "net set ", 8)) {
+    // "net set <ssid> <password>": the password is after the last space (bench use only)
+    const char *a = line + 8, *sp = strrchr(a, ' ');
+    const char *err = sp ? netApply(a, (size_t)(sp - a), sp + 1, strlen(sp + 1), machine.state())
+                         : netApply(a, strlen(a), "", 0, machine.state());
+    Serial.printf("net set: %s\n", err ? err : "switching (see \"net\")");
+  }
+}
+
 static void handleSerial() {
-  static char line[64];
+  static char line[128];
   static size_t n = 0;
   while (Serial.available()) {
     char c = Serial.read();
@@ -92,6 +112,8 @@ static void handleSerial() {
     n = 0;
     if (line[0] == '$') {
       alarmLinkOnLine(line, millis());
+    } else if (!strncmp(line, "net", 3) && (line[3] == 0 || line[3] == ' ')) {
+      handleNetCommand(line);
     } else if (!strcmp(line, "status")) {
       printStatus();
     } else if (!strncmp(line, "cal ", 4)) {

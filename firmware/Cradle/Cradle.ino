@@ -199,25 +199,6 @@ static bool initSocket() {
   return true;
 }
 
-static void connectWiFi() {
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);  // power save adds 100+ ms latency and kills throughput
-  WiFi.setAutoReconnect(true);
-  Serial.printf("Connecting to '%s'", WIFI_SSID);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  uint32_t t0 = millis();
-  while (WiFi.status() != WL_CONNECTED && millis() - t0 < 20000) {
-    delay(250);
-    Serial.print('.');
-  }
-  Serial.println();
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Wi-Fi: not connected yet, continuing (auto-reconnect is on)");
-    return;
-  }
-  Serial.printf("Wi-Fi OK ip=%s rssi=%d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
-}
-
 static void pollHello() {
   uint8_t buf[64];
   sockaddr_in from;
@@ -329,7 +310,7 @@ void setup() {
   outputsBegin();
   controllerBegin();  // the safety logic runs before (and without) Wi-Fi
 
-  connectWiFi();
+  netBegin();         // saved network (NVS), else the compiled-in one
   configTzTime("IST-5:30", "pool.ntp.org");  // log timestamps and cycle folder names; works once Wi-Fi is up
   if (!initSocket()) Serial.println("ERROR: UDP socket failed, no live view");
   httpBegin();

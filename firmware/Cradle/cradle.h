@@ -1,6 +1,7 @@
 // Shared declarations between the Cradle sketch's modules.
 #pragma once
 #include <Arduino.h>
+#include "cradle_logic.h"
 
 // --- SD card (sd_card.cpp) ---
 void sdBegin();
@@ -23,6 +24,16 @@ void speakerStop();
 void speakerSetVolume(int percent);   // 0..100 (PWM duty; the module's pot sets the maximum)
 int  speakerVolume();
 const char *speakerNowPlaying();      // "" when silent
+
+// --- Wi-Fi network, saved in NVS and switched safely (net_config.cpp) ---
+void netBegin();            // blocking at boot: saved network, then the compiled-in one (20 s each)
+// Starts a switch (setup_logic.h NetSwitch rules); nullptr = accepted, else the refusal text.
+const char *netApply(const char *ssid, size_t ssid_len, const char *pwd, size_t pwd_len, cradle::State st);
+size_t netResultJson(char *buf, size_t cap);                    // BLE "result" JSON
+size_t netScanJson(char *buf, size_t cap, uint32_t max_age_ms); // BLE "networks" JSON (rescans if older)
+void netResultListener(void (*fn)());                           // called when the result changes
+const char *netCurrentSsid();
+void netForget();                                               // clears the saved network (USB)
 
 // --- HTTP API on port 80 (http_api.cpp) ---
 void httpBegin();
