@@ -6,3 +6,23 @@ build/
 *.bin
 *.elf
 *.map
+
+# Wi-Fi credentials
+firmware/libraries/WifiSecrets/src/wifi_secrets.h
+
+# App
+node_modules/
+app/src-tauri/target/
+app/src-tauri/gen/schemas/
+# gen/android is committed (manifest permissions, MainActivity); only its build outputs are ignored
+app/src-tauri/gen/android/**/build/
+app/src-tauri/gen/android/.gradle/
+app/src-tauri/gen/android/local.properties
+app/src-tauri/gen/android/app/src/main/jniLibs/
+app/src-tauri/gen/android/app/src/main/assets/tauri.conf.json
+app/src-tauri/gen/android/key.properties
+app/src-tauri/gen/android/.kotlin/
+app/build/
+app/.svelte-kit/
+.venv/
+.superpowers/
