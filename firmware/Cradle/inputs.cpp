@@ -100,6 +100,10 @@ void inputsRead(cradle::Inputs *in) {
     const uint32_t last = s.last_edge_ms;
     if ((int32_t)(millis() - last) >= (int32_t)DEBOUNCE_MS) s.stable_low = digitalRead(s.pin) == LOW;
   }
+  // Poll the scale before reading the clock: a sample stamps s_last_sample_ms with millis(), and
+  // a clock read earlier than that stamp made now - s_last_sample_ms wrap to ~4e9 (false E01 on
+  // nearly every sample).
+  pollScale();
   const uint32_t now = millis();
   in->now_ms = now;
   in->call_pressed = sw[SW_CALL].stable_low;
@@ -107,7 +111,6 @@ void inputsRead(cradle::Inputs *in) {
   in->front_closed = sw[SW_FRONT].stable_low == (DOOR_CLOSED_LEVEL == LOW);
   in->back_closed = sw[SW_BACK].stable_low == (DOOR_CLOSED_LEVEL == LOW);
 
-  pollScale();
   // "No data" = no conversion for 2 s (the library's own 100 ms timeout flag flickers at 10 SPS).
   in->scale_ok = s_have_sample && now - s_last_sample_ms < SCALE_TIMEOUT_MS;
   // s_raw is the smoothed reading in the library's offset-binary range (0..0xFFFFFF).

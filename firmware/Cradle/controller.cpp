@@ -12,6 +12,7 @@
 //   tare          zero the scale with the empty basket (IDLE only, refused while E12 is on)
 //   say <name>    play a voice prompt: welcome, baby_detected
 //   tg ...        Telegram staff messages (see telegram.cpp)
+//   led <color>   test the state LED: off|green|red|yellow, "auto" = show the state again
 //   bench on|off  bench mode: no alarm unit, E09 off (alarm_required = 0). Turn it off when the
 //                 staff-room alarm unit is installed. Shown in /api/status as "bench_mode".
 // cal and bench are USB-only on purpose: over HTTP they could switch off the alarm.
@@ -148,6 +149,8 @@ static void handleSerial() {
       handleNetCommand(line);
     } else if (!strncmp(line, "tg", 2) && (line[2] == 0 || line[2] == ' ')) {
       telegramCommand(line);
+    } else if (!strncmp(line, "led ", 4)) {
+      Serial.println(outputsLedTest(line + 4) ? "led: ok" : "led: off|green|red|yellow|auto");
     } else if (!strcmp(line, "setup")) {
       s_setup.open(millis());
       Serial.println("setup: open for 5 min (bench command)");

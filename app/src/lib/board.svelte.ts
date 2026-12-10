@@ -26,6 +26,19 @@ export interface CradleStatus {
   faults: { code: number; name: string; critical: boolean }[];
 }
 
+/** Drop-off thresholds, GET /api/settings. */
+export interface ControllerSettings {
+  baby_g: number;
+  object_g: number;
+  unlock_window_ms: number;
+  settle_ms: number;
+  hold_open_limit_ms: number;
+  weight_persist_ms: number;
+  over_temp_c: number;
+  cal_factor: number;
+  alarm_required: boolean;
+}
+
 export interface StreamStats {
   fps: number;
   kbps: number;

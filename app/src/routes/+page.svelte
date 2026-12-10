@@ -1,17 +1,15 @@
 <script lang="ts">
-  import { api, board, setManualHost, toasts, type Status } from '$lib/board.svelte';
+  import { api, board, toasts, type Status } from '$lib/board.svelte';
   import LiveVideo from '$lib/LiveVideo.svelte';
   import TempCard from '$lib/TempCard.svelte';
   import WeightCard from '$lib/WeightCard.svelte';
   import StateBanner from '$lib/StateBanner.svelte';
   import SpeakerCard from '$lib/SpeakerCard.svelte';
   import FilesView from '$lib/FilesView.svelte';
-  import BleProbe from '$lib/BleProbe.svelte';
+  import SettingsView from '$lib/SettingsView.svelte';
 
-  let tab = $state<'live' | 'files'>('live');
+  let tab = $state<'live' | 'files' | 'settings'>('live');
   let video: LiveVideo;
-  let showSettings = $state(false);
-  let hostInput = $state(board.manualHost);
   let poll: ReturnType<typeof setInterval>;
 
   async function refreshStatus() {
@@ -24,11 +22,8 @@
     }
   }
 
-  async function applyHost() {
-    setManualHost(hostInput);
-    showSettings = false;
-    board.status = null;
-    board.host = board.manualHost;
+  /** The address changed (typed, or the box moved network): restart the stream / discovery. */
+  async function restartStream() {
     await video.stop();
     await video.start();
     refreshStatus();
@@ -54,39 +49,19 @@
     <nav class="tabs">
       <button class:on={tab === 'live'} onclick={() => (tab = 'live')}>Live</button>
       <button class:on={tab === 'files'} onclick={() => (tab = 'files')}>Files</button>
+      <button class:on={tab === 'settings'} onclick={() => (tab = 'settings')}>Settings</button>
     </nav>
     <div class="right">
       {#if board.status?.temp_c != null}
         <span class="pill">🌡 {board.status.temp_c.toFixed(1)} °C</span>
       {/if}
-      <button class="pill conn" class:ok={online} onclick={() => (showSettings = !showSettings)}>
+      <button class="pill conn" class:ok={online} onclick={() => (tab = 'settings')}>
         <span class="dot"></span>
         {online ? board.host : board.host ? `${board.host} (no reply)` : 'Searching…'}
       </button>
     </div>
   </header>
 
-  {#if showSettings}
-    <div class="settings card">
-      <label>
-        Cradle address
-        <input
-          placeholder="Automatic (find on network)"
-          bind:value={hostInput}
-          onkeydown={(e) => e.key === 'Enter' && applyHost()}
-        />
-      </label>
-      <button onclick={applyHost}>Connect</button>
-      <span class="hint">Leave empty to find the cradle automatically on the same Wi-Fi.</span>
-      {#if board.status}
-        <span class="hint">
-          Up {Math.floor(board.status.uptime_s / 60)} min · Wi-Fi {board.status.rssi} dBm · free RAM {Math.round(
-            board.status.free_heap / 1024,
-          )} KB
-        </span>
-      {/if}
-    </div>
-  {/if}
 
   <StateBanner />
 
@@ -99,11 +74,12 @@
         <TempCard />
         <WeightCard />
         <SpeakerCard />
-        <BleProbe />
       </aside>
     </div>
     {#if tab === 'files'}
       <div class="files"><FilesView /></div>
+    {:else if tab === 'settings'}
+      <SettingsView onHostChange={restartStream} />
     {/if}
   </main>
 
@@ -227,33 +203,6 @@
   }
   .conn.ok .dot {
     background: #57d49a;
-  }
-  .settings {
-    margin: 12px 16px 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 14px;
-    align-items: center;
-  }
-  .settings label {
-    display: flex;
-    gap: 10px;
-    align-items: center;
-  }
-  .settings input {
-    font: inherit;
-    color: var(--text);
-    background: #0f1526;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    min-height: 42px;
-    padding: 0 12px;
-    width: 240px;
-  }
-  .hint {
-    color: var(--muted);
-    font-size: 13px;
-    flex-basis: 100%;
   }
   main {
     flex: 1;

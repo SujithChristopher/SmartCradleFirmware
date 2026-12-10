@@ -24,6 +24,9 @@ const BOARD_PORT: u16 = 5000;
 const CHUNK_HDR: usize = 16;
 const HELLO_EVERY: Duration = Duration::from_millis(500);
 const BOARD_LOST_AFTER: Duration = Duration::from_secs(3);
+/// A frame id this far behind the newest shown one is a restarted counter, not a late chunk
+/// (at ~20 fps, real late chunks are a few frames old).
+const RESTART_GAP: u32 = 100;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -141,6 +144,9 @@ fn run(
         if board.is_some() && last_rx.elapsed() > BOARD_LOST_AFTER {
             board = None;
             pending.clear();
+            // The board may come back after a reboot with frame ids from 0: forget the old ones,
+            // or every new frame looks "late" and is skipped while STATS still arrive.
+            newest_shown = None;
             let _ = events.send(StreamEvent::Board { addr: None });
         }
         if last_hello.elapsed() >= HELLO_EVERY {
@@ -209,6 +215,12 @@ fn run(
                 let idx = u16::from_le_bytes(d[8..10].try_into().unwrap()) as usize;
                 let count = u16::from_le_bytes(d[10..12].try_into().unwrap()) as usize;
                 let flen = u32::from_le_bytes(d[12..16].try_into().unwrap()) as usize;
+                // Ids far behind the newest shown frame mean the board restarted its counter
+                // (rebooted within BOARD_LOST_AFTER): start over instead of skipping forever.
+                if newest_shown.is_some_and(|s| fid < s && s - fid > RESTART_GAP) {
+                    newest_shown = None;
+                    pending.clear();
+                }
                 if count == 0 || idx >= count || newest_shown.is_some_and(|s| fid <= s && s - fid < 1 << 30) {
                     continue; // late chunk of a frame already shown or skipped
                 }

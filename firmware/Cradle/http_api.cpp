@@ -15,6 +15,7 @@
 //   POST   /api/audio/play?melody=twinkle[&repeat=1]
 //   POST   /api/audio/tone?freq=1000&ms=500
 //   POST   /api/audio/voice?name=welcome|baby_detected   (built-in voice prompts)
+//   POST   /api/led?color=off|green|red|yellow|auto        (state LED test; auto = show state)
 //   POST   /api/audio/stop
 //   POST   /api/audio/volume?value=0..100
 #include "cradle.h"
@@ -228,6 +229,11 @@ static void handleVoice() {
   sendJson(200, "{\"ok\":true}");
 }
 
+static void handleLed() {
+  if (!outputsLedTest(server.arg("color").c_str())) return sendError(400, "color: off|green|red|yellow|auto");
+  sendJson(200, "{\"ok\":true}");
+}
+
 static void handleStop() {
   speakerStop();
   sendJson(200, "{\"ok\":true}");
@@ -266,6 +272,7 @@ void httpBegin() {
   server.on("/api/audio/tone", HTTP_POST, handleTone);
   server.on("/api/audio/stop", HTTP_POST, handleStop);
   server.on("/api/audio/voice", HTTP_POST, handleVoice);
+  server.on("/api/led", HTTP_POST, handleLed);
   server.on("/api/audio/volume", HTTP_POST, handleVolume);
   server.onNotFound(handleNotFound);
   server.begin();

@@ -103,6 +103,7 @@ float inputsWeightG();
 // --- Latch relay, LED, buzzer (outputs.cpp) ---
 void outputsBegin();
 void outputsApply(const cradle::Outputs &o, cradle::State s, cradle::FaultSet f, uint32_t now_ms);
+bool outputsLedTest(const char *color);  // "off|green|red|yellow" forces a colour, "auto" = state
 
 // --- HC-12 alarm link (alarm_link.cpp) ---
 void alarmLinkBegin();

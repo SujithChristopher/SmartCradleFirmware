@@ -8,6 +8,23 @@
 // fault is active it shows a blink code instead: <code> flashes of 200 ms, then 1500 ms dark.
 #include "cradle.h"
 
+// Bench test: forces one colour (USB "led ...", POST /api/led); -1 = follow the state.
+static volatile int8_t s_led_test = -1;
+
+bool outputsLedTest(const char *color) {
+  static const char *const kNames[] = {"off", "green", "red", "yellow"};
+  if (!strcmp(color, "auto")) {
+    s_led_test = -1;
+    return true;
+  }
+  for (int i = 0; i < 4; i++)
+    if (!strcmp(color, kNames[i])) {
+      s_led_test = (int8_t)i;  // same order as cradle::LedColor
+      return true;
+    }
+  return false;
+}
+
 void outputsBegin() {
   pinMode(LED_BUILTIN, OUTPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
@@ -43,7 +60,8 @@ void outputsApply(const cradle::Outputs &o, cradle::State s, cradle::FaultSet f,
   bool serious = false;
   for (uint8_t c = 1; c < 32 && !serious; c++)
     serious = ((f >> c) & 1u) && cradle::severity(c, s) != cradle::Severity::Warning;
-  const cradle::LedLook look = cradle::ledLook(s, serious);
+  cradle::LedLook look = cradle::ledLook(s, serious);
+  if (s_led_test >= 0) look = {(cradle::LedColor)s_led_test, false};
   const bool lit = !look.blink || ((now / 250) & 1);
   const bool g = lit && (look.color == cradle::LedColor::Green || look.color == cradle::LedColor::Yellow);
   const bool r = lit && (look.color == cradle::LedColor::Red || look.color == cradle::LedColor::Yellow);
